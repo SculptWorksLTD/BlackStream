@@ -50,7 +50,7 @@ jobs:
             --icon "$S/packaging/windows/icon.png" --manifest gui \
             --file-version "$V.0" --product-version "$V.0" \
             --file-description "Blackstream" --product-name "Blackstream" \
-            --company "Enrico Migliorati IU1MVI" --copyright "(c) Enrico Migliorati IU1MVI - tutti i diritti riservati" \
+            --copyright "(c) Enrico Migliorati IU1MVI - tutti i diritti riservati" \
             --original-filename "Blackstream.exe"
           ls *.syso
 
