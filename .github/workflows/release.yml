@@ -1,0 +1,96 @@
+# Compila Blackstream per tutti i dispositivi e pubblica la release.
+# Parte quando cambia il file VERSION. I sorgenti sono cifrati: serve il segreto SOURCE_KEY.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths: [VERSION]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      SOURCE_KEY: ${{ secrets.SOURCE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Controllo segreto
+        run: |
+          if [ -z "$SOURCE_KEY" ]; then
+            echo "::error::Manca il segreto SOURCE_KEY (Settings -> Secrets and variables -> Actions)."
+            exit 1
+          fi
+
+      - name: Sorgenti
+        run: |
+          mkdir -p "$RUNNER_TEMP/src"
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:SOURCE_KEY -in build/src.enc | tar -xz -C "$RUNNER_TEMP/src"
+          echo "S=$RUNNER_TEMP/src" >> "$GITHUB_ENV"
+          echo "V=$(tr -d ' \r\n' < VERSION)" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache: false
+
+      - name: Programma per Windows, Mac e Linux
+        run: |
+          mkdir -p dist
+          cd "$S/server"
+          for t in windows/amd64 windows/arm64 darwin/arm64 darwin/amd64 linux/amd64 linux/arm64; do
+            os=${t%/*}; arch=${t#*/}
+            name=Blackstream-$os-$arch; [ "$os" = darwin ] && name=Blackstream-macos-$arch
+            [ "$os" = windows ] && name=$name.exe
+            CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags "-s -w -X main.Version=$V" -o "$GITHUB_WORKSPACE/dist/$name" .
+          done
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: App Android (telefono, Android TV, Fire Stick)
+        run: |
+          gradle -p "$S/android" assembleRelease -PversionName=$V --no-daemon -q
+          cp "$S/android/app/build/outputs/apk/release/app-release.apk" dist/Blackstream-Android.apk
+
+      - name: Pacchetti
+        run: |
+          P="$S/packaging"
+          cd dist
+          mkdir -p w/Blackstream m/Blackstream
+          cp Blackstream-windows-amd64.exe w/Blackstream/Blackstream.exe
+          cp "$P/windows/LEGGIMI.txt" w/Blackstream/
+          (cd w && zip -qr9 ../Blackstream-Windows.zip Blackstream)
+          cp Blackstream-macos-arm64 m/Blackstream/Blackstream
+          cp "$P/mac/Avvia Blackstream.command" "$P/mac/LEGGIMI.txt" m/Blackstream/
+          chmod +x m/Blackstream/Blackstream "m/Blackstream/Avvia Blackstream.command"
+          (cd m && zip -qr9 ../Blackstream-Mac.zip Blackstream)
+          rm -rf w m
+          sha256sum * > SHA256SUMS.txt
+          cp "$P/NOTE.md" "$RUNNER_TEMP/NOTE.md"
+          ls -la
+
+      - name: Release (resta solo l'ultima)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          rm -rf "$S"
+          gh release delete "v$V" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "v$V" dist/* --target "$GITHUB_SHA" --title "Blackstream $V" --notes-file "$RUNNER_TEMP/NOTE.md"
+          for t in $(gh release list --limit 100 --json tagName -q '.[].tagName'); do
+            [ "$t" != "v$V" ] && gh release delete "$t" --yes --cleanup-tag || true
+          done
