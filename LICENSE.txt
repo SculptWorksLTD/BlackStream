@@ -1,0 +1,7 @@
+Blackstream
+Copyright (c) Enrico Migliorati IU1MVI. Tutti i diritti riservati.
+
+Il programma e' concesso in uso personale, gratuito e non esclusivo.
+Sono vietati: copia, modifica, decompilazione, disassemblaggio, ingegneria inversa,
+noleggio, vendita e ridistribuzione, in tutto o in parte, senza autorizzazione scritta dell'autore.
+Il programma e' fornito "cosi' com'e'", senza garanzie.
