@@ -50,7 +50,8 @@ jobs:
             os=${t%/*}; arch=${t#*/}
             name=Blackstream-$os-$arch; [ "$os" = darwin ] && name=Blackstream-macos-$arch
             [ "$os" = windows ] && name=$name.exe
-            CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags "-s -w -X main.Version=$V" -o "$GITHUB_WORKSPACE/dist/$name" .
+            LD="-s -w -X main.Version=$V"; [ "$os" = windows ] && LD="$LD -H windowsgui"
+            CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags "$LD" -o "$GITHUB_WORKSPACE/dist/$name" .
           done
 
       - uses: actions/setup-java@v4
@@ -75,10 +76,14 @@ jobs:
           cp Blackstream-windows-amd64.exe w/Blackstream/Blackstream.exe
           cp "$P/windows/LEGGIMI.txt" w/Blackstream/
           (cd w && zip -qr9 ../Blackstream-Windows.zip Blackstream)
-          cp Blackstream-macos-arm64 m/Blackstream/Blackstream
-          cp "$P/mac/Avvia Blackstream.command" "$P/mac/LEGGIMI.txt" m/Blackstream/
-          chmod +x m/Blackstream/Blackstream "m/Blackstream/Avvia Blackstream.command"
-          (cd m && zip -qr9 ../Blackstream-Mac.zip Blackstream)
+          A=m/Blackstream/Blackstream.app/Contents
+          mkdir -p "$A/MacOS" "$A/Resources"
+          cp Blackstream-macos-arm64 "$A/MacOS/Blackstream"
+          chmod +x "$A/MacOS/Blackstream"
+          sed "s/__VERSION__/$V/g" "$P/mac/Info.plist" > "$A/Info.plist"
+          cp "$P/mac/Blackstream.icns" "$A/Resources/"
+          cp "$P/mac/LEGGIMI.txt" m/Blackstream/
+          (cd m && zip -qry9 ../Blackstream-Mac.zip Blackstream)
           rm -rf w m
           sha256sum * > SHA256SUMS.txt
           cp "$P/NOTE.md" "$RUNNER_TEMP/NOTE.md"
