@@ -144,8 +144,36 @@ jobs:
           path: dist/Blackstream-Setup.exe
           retention-days: 3
 
+  ios:
+    runs-on: macos-15
+    env:
+      SOURCE_KEY: ${{ secrets.SOURCE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sorgenti
+        run: |
+          mkdir -p "$RUNNER_TEMP/src"
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:SOURCE_KEY -in build/src.enc | tar -xz -C "$RUNNER_TEMP/src"
+          echo "S=$RUNNER_TEMP/src" >> "$GITHUB_ENV"
+          echo "V=$(tr -d ' \r\n' < VERSION)" >> "$GITHUB_ENV"
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: ${{ env.S }}/ios/bsnet/go.mod
+          cache: false
+      - name: App iPhone e iPad
+        run: |
+          bash "$S/ios/build.sh" "$V" dist
+          rm -rf "$S"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios
+          path: dist/*
+          retention-days: 3
+
   release:
-    needs: [build, installer]
+    needs: [build, installer, ios]
+    # se solo l'app iPhone non riesce, PC, Mac e Android escono lo stesso
+    if: ${{ always() && needs.build.result == 'success' && needs.installer.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -159,6 +187,7 @@ jobs:
           V=$(tr -d ' \r\n' < VERSION)
           mkdir -p out
           cp art/dist/* art/setup/* out/
+          [ -d art/ios ] && cp art/ios/* out/ || echo "app iPhone non disponibile"
           (cd out && rm -f SHA256SUMS.txt && sha256sum * > SHA256SUMS.txt && ls -la)
           gh release delete "v$V" --yes --cleanup-tag 2>/dev/null || true
           gh release create "v$V" out/* --target "$GITHUB_SHA" --title "Blackstream $V" --notes-file art/wininst/NOTE.md
